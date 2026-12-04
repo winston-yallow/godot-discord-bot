@@ -6,10 +6,7 @@ const ISSUES_REPO = 'godotengine/godot';
 const MAX_PAGES = 2;
 const MAX_ISSUES = 100;
 
-// The date of release of the last minor Godot version.
-// For example, Godot 4.5 was released 15 September 2025,
-// so during 4.6's development, this string was '2025-09-15'.
-const LAST_MINOR_RELEASE = new Date('2026-06-18');
+const CURRENT_MAJOR_VERSION = 4;
 
 // An optional emote to include after the day counter.
 // To use a server-specific emote, type the emote into
@@ -40,8 +37,35 @@ const typeAndStatus = {
     'duplicate_issue': ':black_circle: [D]'
 };
 
-function getDaysSinceLastRelease() {
-    let diff = Date.now() - LAST_MINOR_RELEASE.valueOf();
+async function getLatestMinorReleaseDate() {
+
+    let releasesRequest = await fetch(`https://api.github.com/repos/godotengine/godot/releases`, {
+        method: 'GET',
+    });
+    const releasesResponse = await releasesRequest.json();
+
+    // Releases are ordered by recency by default, find most recent one matching
+    // the 4.x-stable pattern, excluding patch versions and 3.x versions.
+    const regex = new RegExp(`^${CURRENT_MAJOR_VERSION}\..-stable`);
+    for (const index in releasesResponse) {
+        const release = releasesResponse[index];
+        if (regex.test(release.tag_name)) {
+            return new Date(release.created_at);
+        }
+    }
+
+    // Not able to fetch, return undefined so code downstream can display properly.
+    return undefined;
+}
+
+async function getDaysSinceLastRelease() {
+    let last_minor_release_date =  await getLatestMinorReleaseDate();
+
+    if (!last_minor_release_date) {
+        return -1;
+    }
+
+    let diff = Date.now() - last_minor_release_date.valueOf();
     let days = Math.floor(diff / (1000 * 60 * 60 * 24));
     return days;
 }
@@ -52,8 +76,8 @@ function getOneDayAgo() {
     return new Date(day);
 }
 
-function createHeader() {
-    let header = `**Day ${getDaysSinceLastRelease()}** ${EMOTE} \n`;
+async function createHeader() {
+    let header = `**Day ${await getDaysSinceLastRelease()}** ${EMOTE} \n`;
     header += 'Waiting for Godot\n\n';
     return header;
 }
@@ -286,7 +310,7 @@ function breakStringIntoChunks(bigString) {
     return lines;
 }
 async function createReport() {
-    let output = createHeader();
+    let output = await createHeader();
 
     // Proposals
     let proposals = await getMilestonesReport(PROPOSALS_REPO, 'Proposals', 'Proposal');
