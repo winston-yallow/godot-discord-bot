@@ -83,7 +83,7 @@ async function sendMessage(interaction, contextResponse, responseInteraction) {
 		.setAuthor({ name: `Reporter: ` + interaction.user.username, iconURL: interaction.user.avatarURL() ?? interaction.user.defaultAvatarURL})
 		.setDescription(reporterEmbedText);
 	
-	const reportedEmbedText = `:gdbonk: Reported User: <@${reportedMessage.author.id}>\n`
+	const reportedEmbedText = `:hammer: Reported User: <@${reportedMessage.author.id}>\n`
 		+ `:map: Channel Name: \`${reportedMessage.channel.name}\`\n`
 		+ `:clock1: Message Time (localized): <t:${Math.floor(reportedMessage.createdTimestamp / 1000)}:R>`
 	
@@ -94,11 +94,55 @@ async function sendMessage(interaction, contextResponse, responseInteraction) {
 
 	const embeds = [ reporterEmbed, reportedEmbed ];
 
-	channel.send({ content: `<@&${modRole}> New Report Created`, embeds: embeds });
+	await channel.send({ content: `<@&${modRole}> New Report Created`, embeds: embeds });
 
-	reportedMessage.forward(channel);
-
+	try {
+		await reportedMessage.forward(channel);
+	} catch {
+		// Forwarding may fail if the bot is missing proper permissions, such as the message content
+		// privileged intent. Send the old message report format in that scenario.
+		await sendOldReportFormat(interaction, channel, reportedMessage);
+	}
+	
 	await responseInteraction.reply({ flags: MessageFlags.Ephemeral, content: 'Message has been reported. A staff member will check soon.' });
+}
+
+async function sendOldReportFormat(interaction, channel, reportedMessage) {
+	const msg = `**Could not forward original message. Falling back to the old report format.**\n`
+		+ `:link: Link: https://discord.com/channels/${interaction.guildId}/${interaction.channelId}/${interaction.targetId}\n`
+		+ ':speech_balloon: Reported Content:\n';
+
+	const embed = new GodotEmbedBuilder()
+		.setAuthor({ name: reportedMessage.author.username, iconURL: reportedMessage.author.avatarURL() ?? interaction.user.defaultAvatarURL })
+		.setDescription(reportedMessage.content || '-# no content');
+	const embeds = [embed];
+	
+	const files = [];
+	const largeFiles = [];
+	let uploadLimit = 1024 * 1024 * 8; // 8mb
+	switch (interaction.guild.premiumTier) {
+		case 2: uploadLimit = 1024 * 1024 * 50; break;
+		case 3: uploadLimit = 1024 * 1024 * 100; break;
+	}
+	uploadLimit = uploadLimit * 0.95; // small buffer
+	reportedMessage.attachments.forEach(attachment => {
+		if (attachment.size > uploadLimit) {
+			largeFiles.push(attachment.url);
+		} else {
+			files.push(attachment.url);
+		}
+	});
+	if (largeFiles.length > 0) {
+		let embedDescription = 'These files were too large to attach to this report:';
+		largeFiles.forEach(file => {
+			embedDescription += '\n' + file;
+		});
+		const largeFilesEmbed = new GodotEmbedBuilder()
+			.setTitle('Large Files')
+			.setDescription(embedDescription);
+		embeds.push(largeFilesEmbed);
+	}
+	channel.send({ content: msg, embeds: embeds, files: files });
 }
 
 module.exports = unit;
