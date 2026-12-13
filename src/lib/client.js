@@ -228,7 +228,6 @@ class ModularClient extends Client {
 	 * @param {import('discord.js').Message} msg Message send by a user
 	 */
 	async #onMessageCreate(msg) {
-		const allowedCommands = ['refresh commands', 'fetch classes']; // Add more commands as needed
 		if (msg.channel.type != ChannelType.DM) {
 			// Ignore non-DM messages
 			return;
@@ -241,11 +240,7 @@ class ModularClient extends Client {
 			await msg.reply({ content: 'you are not an administrator' });
 			return;
 		}
-		else if (!allowedCommands.includes(msg.content)) {
-			await msg.reply({ content: 'unknown command' });
-			return;
-		}
-
+		
 		if (msg.content === 'refresh commands') {
 
 			for (const guildId of Object.keys(this.#config.guildConfigs)) {
@@ -264,11 +259,22 @@ class ModularClient extends Client {
 					console.error(error);
 				}
 			}
+			return;
 		}
+
+		if (msg.content === 'force wfg') {
+			await this.#createWaitingReport();
+			await msg.reply({ content: 'forced WFG report' });
+			return;
+		}
+
 		else if (msg.content === 'fetch classes') {
 			classFetch.fetchAndParse();
 			await msg.reply({ content: `pulled all classes into the csv!` });
+			return;
 		}
+
+		await msg.reply({ content: 'unknown command' });
 	}
 
 	/**
@@ -284,9 +290,12 @@ class ModularClient extends Client {
 				}
 
 				const guild = this.guilds.cache.get(guildId);
-				const channel = guild.channels.cache.get(this.#config.guildConfigs[guildId].waitingForGodotChannel);
-				for (const chunk of reportChunks) {
-					channel.send(chunk);
+				const waitingForGodotChannelId = this.#config.guildConfigs[guildId].waitingForGodotChannel;
+				if (waitingForGodotChannelId != '') {
+					const channel = guild.channels.cache.get(waitingForGodotChannelId);
+					for (const chunk of reportChunks) {
+						channel.send(chunk);
+					}
 				}
 			}
 		}
