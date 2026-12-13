@@ -211,14 +211,29 @@ async function getAllIssuesReport(milestone, repo, title, timefilter, state, sta
     return {pullRequests: pullRequests, issues: issues};
 }
 
-async function getMilestonesReport(repo, header, title, filter = '^4\.') {
-    const response = await fetch(`https://api.github.com/repos/${repo}/milestones`, {
-        method: 'GET',
-        headers: {
+async function fetchMilestonesAsync(repo, useAuth) {
+    let requestInit = {
+        method: 'GET'
+    }
+    if (useAuth) {
+        requestInit.headers = {
             'Authorization': `Bearer ${config.githubToken}`
         }
-    });
-    const data = await response.json();
+    }
+    const response = await fetch(`https://api.github.com/repos/${repo}/milestones`, requestInit);
+    return await response.json();
+}
+
+async function getMilestonesReport(repo, header, title, filter = '^4\.') {
+    
+    let data = await fetchMilestonesAsync(repo, true);
+
+    if (data.status == '401') {
+        console.log("Got an unauthorized response while trying to fetch from " + repo)
+        // Retry without authentication
+        data = await fetchMilestonesAsync(repo, false);
+    }
+
     const collection = {};
     for (const item of data) {
         if (item.title.search(filter) < 0) {
@@ -313,17 +328,25 @@ async function createReport() {
     let output = await createHeader();
 
     // Proposals
-    let proposals = await getMilestonesReport(PROPOSALS_REPO, 'Proposals', 'Proposal');
-    let proposalsText = prettifyReportResults(proposals);
-    if (proposalsText.length > 0) {
-        output += '# Proposals\n' + proposalsText;
+    try {
+        let proposals = await getMilestonesReport(PROPOSALS_REPO, 'Proposals', 'Proposal');
+        let proposalsText = prettifyReportResults(proposals);
+        if (proposalsText.length > 0) {
+            output += '# Proposals\n' + proposalsText;
+        }
+    } catch {
+        output += '# Proposals\n**Could not fetch proposals milestones report**'
     }
 
     // Issues
-    let issues = await getMilestonesReport(ISSUES_REPO, 'Milestones', 'Issue');
-    let issuesText = prettifyReportResults(issues);
-    if (issuesText.length > 0) {
-        output += '# Issues\n' + issuesText;
+    try {
+        let issues = await getMilestonesReport(ISSUES_REPO, 'Milestones', 'Issue');
+        let issuesText = prettifyReportResults(issues);
+        if (issuesText.length > 0) {
+            output += '# Issues\n' + issuesText;
+        }
+    } catch {
+        output += '# Issues\n**Could not fetch issues milestones report**'
     }
 
 
